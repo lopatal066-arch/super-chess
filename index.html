@@ -30,6 +30,8 @@
   #squares{display:grid; grid-template-columns:repeat(8,1fr); grid-template-rows:repeat(8,1fr)}
   #pieces{pointer-events:none}
   #fx{pointer-events:none; overflow:hidden}
+  #arrows{pointer-events:none; overflow:visible}
+  #arrows line{stroke-linecap:round}
   .sq{position:relative; display:flex; align-items:center; justify-content:center; cursor:pointer}
   .sq.light{background:var(--light)}
   .sq.dark{background:var(--dark)}
@@ -130,6 +132,7 @@
       <div id="squares" class="layer"></div>
       <div id="pieces" class="layer"></div>
       <div id="fx" class="layer"></div>
+      <svg id="arrows" class="layer" viewBox="0 0 8 8" preserveAspectRatio="none"></svg>
     </div>
     <div class="side">
       <div class="panel">
@@ -202,6 +205,8 @@ const roomInput=document.getElementById('roomInput');
 const legendEl=document.getElementById('legend');
 const pieceEls=new Map();
 let animHints={}, fxQueue=[];
+let privateArrows=[], publicArrows=[], oppArrows=[], justDragged=false, drag=null;
+const SVGNS='http://www.w3.org/2000/svg';
 
 legendEl.innerHTML =
   '<b>Способности:</b><br>'+
@@ -400,6 +405,7 @@ function explode(square, splash){
 }
 
 function finalizeTurn(){
+  clearArrows();
   const inCheck=kingAttacked(board,turn);
   if(!hasAnyLegalMove(turn) && !hasAnyAbility(turn)){
     gameOver=true;
@@ -544,13 +550,110 @@ function render(){
   animHints={};
 
   updateAbilityUI();
+  renderArrows();
 }
+
+/* ---------------- arrows ---------------- */
+
+function arrowXY(sq){
+  const f=fileOf(sq), r=rankOf(sq);
+  const df=flipped?7-f:f, dr=flipped?r:7-r;
+  return [df+0.5, dr+0.5];
+}
+function drawArrow(svg, from, to, color, opacity, dashed){
+  const [x1,y1]=arrowXY(from), [x2,y2]=arrowXY(to);
+  const dx=x2-x1, dy=y2-y1, len=Math.hypot(dx,dy);
+  if(len<0.05) return;
+  const ux=dx/len, uy=dy/len;
+  const headLen=0.34, headW=0.34;
+  const ex=x2-ux*headLen, ey=y2-uy*headLen;
+  const line=document.createElementNS(SVGNS,'line');
+  line.setAttribute('x1',x1); line.setAttribute('y1',y1);
+  line.setAttribute('x2',ex); line.setAttribute('y2',ey);
+  line.setAttribute('stroke',color); line.setAttribute('stroke-width','0.15');
+  line.setAttribute('opacity',opacity);
+  if(dashed) line.setAttribute('stroke-dasharray','0.2 0.14');
+  svg.appendChild(line);
+  const bx=x2-ux*headLen, by=y2-uy*headLen;
+  const px=-uy, py=ux;
+  const poly=document.createElementNS(SVGNS,'polygon');
+  poly.setAttribute('points',
+    x2+','+y2+' '+
+    (bx+px*headW)+','+(by+py*headW)+' '+
+    (bx-px*headW)+','+(by-py*headW));
+  poly.setAttribute('fill',color);
+  poly.setAttribute('opacity',opacity);
+  svg.appendChild(poly);
+}
+function renderArrows(){
+  const svg=document.getElementById('arrows'); if(!svg) return;
+  svg.innerHTML='';
+  for(const a of oppArrows) drawArrow(svg,a.from,a.to,'#58a6ff',0.9,false);
+  for(const a of privateArrows) drawArrow(svg,a.from,a.to,'#3fb950',0.9,false);
+  for(const a of publicArrows) drawArrow(svg,a.from,a.to,'#ffd76a',0.95,false);
+  if(drag && drag.moved && drag.to!==drag.from && drag.to>=0){
+    const col = drag.button===2 ? '#3fb950' : '#ffd76a';
+    drawArrow(svg, drag.from, drag.to, col, 0.55, true);
+  }
+}
+function clearArrows(){
+  privateArrows=[]; publicArrows=[]; oppArrows=[]; renderArrows();
+  if(online && mqttClient) broadcastArrows();
+}
+function broadcastArrows(){
+  if(!online || !mqttClient) return;
+  mqttClient.publish('superchess/'+roomCode+'/arrows',
+    JSON.stringify({from:myClientId, type:'arrows', arrows:publicArrows}), {qos:0});
+}
+function boardSquareAt(ev){
+  const r=squaresEl.getBoundingClientRect();
+  if(ev.clientX<r.left||ev.clientX>r.right||ev.clientY<r.top||ev.clientY>r.bottom) return -1;
+  const df=Math.floor((ev.clientX-r.left)/r.width*8);
+  const dr=Math.floor((ev.clientY-r.top)/r.height*8);
+  if(df<0||df>7||dr<0||dr>7) return -1;
+  const f=flipped?7-df:df, rr=flipped?dr:7-dr;
+  return idx(f,rr);
+}
+boardEl.addEventListener('contextmenu', e=>e.preventDefault());
+boardEl.addEventListener('pointerdown', e=>{
+  if(e.button!==0 && e.button!==2) return;
+  const sq=boardSquareAt(e);
+  if(sq<0) return;
+  drag={button:e.button, from:sq, to:sq, x0:e.clientX, y0:e.clientY, moved:false};
+});
+window.addEventListener('pointermove', e=>{
+  if(!drag) return;
+  if(Math.hypot(e.clientX-drag.x0, e.clientY-drag.y0)>12) drag.moved=true;
+  if(drag.moved){
+    const sq=boardSquareAt(e);
+    if(sq>=0) drag.to=sq;
+    renderArrows();
+  }
+});
+window.addEventListener('pointerup', ()=>{
+  if(!drag) return;
+  const d=drag; drag=null;
+  if(d.moved){
+    if(d.to!==d.from && d.to>=0){
+      if(d.button===2) privateArrows.push({from:d.from, to:d.to});
+      else { publicArrows.push({from:d.from, to:d.to}); broadcastArrows(); }
+    }
+    renderArrows();
+    justDragged=true;
+    setTimeout(()=>{ justDragged=false; }, 0);
+  } else if(d.button===2){
+    privateArrows=[]; renderArrows();
+    justDragged=true;
+    setTimeout(()=>{ justDragged=false; }, 0);
+  }
+});
 
 /* ---------------- interaction ---------------- */
 
 function canAct(){ if(gameOver) return false; if(online&&myColor&&turn!==myColor) return false; return true; }
 
 function onSquareClick(i){
+  if(justDragged){ justDragged=false; return; }
   if(!canAct()) return;
   if(abilityMode){ if(abilityTargets.includes(i)){ resolveAbility(i); return; } abilityMode=null; abilityTargets=[]; }
   const p=board[i];
@@ -703,9 +806,10 @@ function startNet(color,code){
   if(mqttClient){ setNetStatus('Ты уже в сети'); return; }
   myColor=color; roomCode=code; setNetStatus('Подключаюсь…');
   const topic='superchess/'+code+'/state';
+  const arrowTopic='superchess/'+code+'/arrows';
   mqttClient=mqtt.connect('wss://broker.hivemq.com:8884/mqtt', {clientId:'sch_'+Math.random().toString(16).slice(2,10), clean:true, reconnectPeriod:3000, connectTimeout:8000});
-  mqttClient.on('connect', ()=>{ mqttClient.subscribe(topic,{qos:0},(err)=>{ if(err){ setNetStatus('Ошибка подписки'); return; } online=true; setNetStatus((color==='w'?'Ты — белые. ':'Ты — чёрные. ')+'Комната '+code,true); if(color==='w') broadcastState(); }); });
-  mqttClient.on('message',(t,payload)=>{ if(t!==topic) return; try{ const msg=JSON.parse(payload.toString()); if(msg.from===myClientId) return; if(msg.type==='state') applyState(msg.state); }catch(_){} });
+  mqttClient.on('connect', ()=>{ mqttClient.subscribe([topic,arrowTopic],{qos:0},(err)=>{ if(err){ setNetStatus('Ошибка подписки'); return; } online=true; setNetStatus((color==='w'?'Ты — белые. ':'Ты — чёрные. ')+'Комната '+code,true); if(color==='w') broadcastState(); }); });
+  mqttClient.on('message',(t,payload)=>{ if(t!==topic && t!==arrowTopic) return; try{ const msg=JSON.parse(payload.toString()); if(msg.from===myClientId) return; if(msg.type==='state') applyState(msg.state); else if(msg.type==='arrows'){ oppArrows=Array.isArray(msg.arrows)?msg.arrows:[]; renderArrows(); } }catch(_){} });
   mqttClient.on('error',()=>setNetStatus('Ошибка сети'));
   mqttClient.on('offline',()=>setNetStatus('Нет связи с сетью…'));
   mqttClient.on('reconnect',()=>setNetStatus('Переподключение…'));
