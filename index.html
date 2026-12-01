@@ -650,9 +650,11 @@ window.addEventListener('pointerup', ()=>{
     justDragged=true;
     setTimeout(()=>{ justDragged=false; }, 0);
   } else if(d.button===2){
-    clearArrows();
+    privateArrows=[]; renderArrows();
     justDragged=true;
     setTimeout(()=>{ justDragged=false; }, 0);
+  } else if(d.button===0){
+    if(publicArrows.length){ publicArrows=[]; renderArrows(); broadcastArrows(); }
   }
 });
 
