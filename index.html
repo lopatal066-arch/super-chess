@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Супер Шахматы — способности v3</title>
+<title>Супер Шахматы — способности v3.1</title>
 <style>
   :root{
     --bg:#0d1117; --panel:#161b22; --line:#30363d;
@@ -126,7 +126,7 @@
 </style>
 </head>
 <body>
-  <h1>♛ Супер <span>Шахматы</span> v3 — способности</h1>
+  <h1>♛ Супер <span>Шахматы</span> v3.1 — способности</h1>
   <div class="wrap">
     <div id="board">
       <div id="squares" class="layer"></div>
@@ -216,7 +216,8 @@ legendEl.innerHTML =
   '♖ <b>Ладья — Переброска</b>: мгновенно меняется местами с любой своей фигурой (кроме короля).<br>'+
   '♔ <b>Король — Прыжок</b>: прыгает как конь через фигуры.<br>'+
   '♕ Ферзь — без способности.<br>'+
-  'Способность = ход. КД 3; взятие обнуляет КД остальных способностей.';
+  'Способность = ход. КД 3; взятие обнуляет КД остальных способностей.<br>'+
+  'Стрелки: ПКМ-протяжка — зелёные (только ты), ЛКМ-протяжка — золотые (видят оба). Клик ПКМ стирает зелёные, клик ЛКМ — золотые.';
 
 /* ---------------- setup ---------------- */
 
@@ -641,11 +642,10 @@ window.addEventListener('pointermove', e=>{
 window.addEventListener('pointerup', ()=>{
   if(!drag) return;
   const d=drag; drag=null;
-  if(d.moved){
-    if(d.to!==d.from && d.to>=0){
-      if(d.button===2) privateArrows.push({from:d.from, to:d.to});
-      else { publicArrows.push({from:d.from, to:d.to}); broadcastArrows(); }
-    }
+  const drew = d.moved && d.to>=0 && d.to!==d.from;
+  if(drew){
+    if(d.button===2) privateArrows.push({from:d.from, to:d.to});
+    else { publicArrows.push({from:d.from, to:d.to}); broadcastArrows(); }
     renderArrows();
     justDragged=true;
     setTimeout(()=>{ justDragged=false; }, 0);
