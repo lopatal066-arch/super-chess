@@ -1,9 +1,9 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="ru">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Супер Шахматы — способности v2</title>
+<title>Супер Шахматы — способности v3</title>
 <style>
   :root{
     --bg:#0d1117; --panel:#161b22; --line:#30363d;
@@ -124,7 +124,7 @@
 </style>
 </head>
 <body>
-  <h1>♛ Супер <span>Шахматы</span> v2 — способности</h1>
+  <h1>♛ Супер <span>Шахматы</span> v3 — способности</h1>
   <div class="wrap">
     <div id="board">
       <div id="squares" class="layer"></div>
@@ -205,13 +205,13 @@ let animHints={}, fxQueue=[];
 
 legendEl.innerHTML =
   '<b>Способности:</b><br>'+
-  '♙ <b>Пешка → Шашка</b>: рубит перепрыгиванием (не больше 2 на сторону).<br>'+
-  '♘ <b>Конь → Кобыла</b>: ходит как конь, может «прыгнуть» и заморозить фигуру.<br>'+
-  '♗ <b>Слон → Муха</b>: летает на любую клетку, живёт 2 хода.<br>'+
-  '♖ <b>Ладья → Бен Тен</b>: вешает бомбу, через 3 хода взрыв по кресту (всех кроме ферзя и короля). Срубил бомбу — она перейдёт убийце и рванёт только его.<br>'+
-  '♔ <b>Король → Рокировка</b>: меняется местами с любой своей фигурой, но пропускает 2 хода.<br>'+
+  '♙ <b>Пешка — Укол</b>: бьёт фигуру прямо перед собой, стоя на месте.<br>'+
+  '♘ <b>Конь — Наскок</b>: бьёт как конь и остаётся на месте.<br>'+
+  '♗ <b>Слон — Луч</b>: бьёт первую фигуру по диагонали, не сходя с места.<br>'+
+  '♖ <b>Ладья — Переброска</b>: мгновенно меняется местами с любой своей фигурой (кроме короля).<br>'+
+  '♔ <b>Король — Прыжок</b>: прыгает как конь через фигуры.<br>'+
   '♕ Ферзь — без способности.<br>'+
-  'Кулдаун всех способностей — 3 хода; любое взятие сбрасывает КД.';
+  'Способность = ход. КД 3; взятие обнуляет КД остальных способностей.';
 
 /* ---------------- setup ---------------- */
 
@@ -360,8 +360,8 @@ function afterMove(m){
   resolveTurn(p.color, !!captured);
 }
 
-function resolveTurn(actor, captured){
-  if(captured){ for(const k in cds[actor]) cds[actor][k]=0; }
+function resolveTurn(actor, captured, keepKey){
+  if(captured){ for(const k in cds[actor]) if(k!==keepKey) cds[actor][k]=0; }
   turn=opponent(actor);
   beginTurn();
 }
@@ -401,7 +401,7 @@ function explode(square, splash){
 
 function finalizeTurn(){
   const inCheck=kingAttacked(board,turn);
-  if(!hasAnyLegalMove(turn)){
+  if(!hasAnyLegalMove(turn) && !hasAnyAbility(turn)){
     gameOver=true;
     endMsg = inCheck ? ((turn==='w'?'Чёрные':'Белые')+' побеждают (мат)') : 'Ничья — пат';
     showEnd(endMsg);
@@ -522,7 +522,8 @@ function render(){
       const sig=p.type+p.color+(p.bomb?'B'+p.bomb.t:'')+(p.life!=null?'L'+p.life:'');
       if(el.dataset.sig!==sig){ fillPiece(el,p); el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
       const tp=posFor(sq);
-      if(animHints.teleport===id){
+      const tel = Array.isArray(animHints.teleport) ? animHints.teleport.includes(id) : animHints.teleport===id;
+      if(tel){
         setPos(el,sq,true);
         el.classList.remove('zap'); void el.offsetWidth; el.classList.add('zap');
       } else if(el.style.left!==tp.left || el.style.top!==tp.top){
@@ -564,21 +565,54 @@ function onSquareClick(i){
 /* ---------------- abilities ---------------- */
 
 const ABIL = {
-  p:{name:'Шашка', key:'pawn'},
-  n:{name:'Кобыла', key:'knight'},
-  m:{name:'Прыжок', key:'knight'},
-  b:{name:'Сделать из слона муху', key:'bishop'},
-  r:{name:'Бен Тен', key:'rook'},
-  k:{name:'Рокировка', key:'king'}
+  p:{name:'Укол', key:'pawn'},
+  n:{name:'Наскок', key:'knight'},
+  b:{name:'Луч', key:'bishop'},
+  r:{name:'Переброска', key:'rook'},
+  k:{name:'Прыжок', key:'king'}
 };
 
-function abilityAvailable(p){
-  if(!p) return {ok:false};
-  const a=ABIL[p.type]; if(!a) return {ok:false, reason:'нет способности'};
-  if(p.color!==turn) return {ok:false};
-  if(cds[p.color][a.key]>0) return {ok:false, reason:'КД '+cds[p.color][a.key]};
-  if(p.type==='p' && shashkaCount[p.color]>=2) return {ok:false, reason:'лимит шашек (2)'};
-  return {ok:true, a};
+const KN=[[1,2],[2,1],[2,-1],[1,-2],[-1,-2],[-2,-1],[-2,1],[-1,2]];
+
+function safeWithout(square, color){
+  const b=board.slice(); b[square]=null; return !kingAttacked(b,color);
+}
+function kingJumpOk(from,to){
+  const color=board[from].color;
+  const t=board[to];
+  if(t && (t.color===color || t.type==='k')) return false;
+  const b=board.slice(); b[to]=b[from]; b[from]=null;
+  return !kingAttacked(b,color);
+}
+
+function abilityOptions(from){
+  const p=board[from]; if(!p) return [];
+  const a=ABIL[p.type]; if(!a) return [];
+  const color=p.color;
+  if(cds[color][a.key]>0) return [];
+  const f=fileOf(from), r=rankOf(from), out=[];
+  if(p.type==='p'){
+    const pf=from+(color==='w'?8:-8);
+    if(pf>=0&&pf<64){ const t=board[pf]; if(t&&t.color!==color&&t.type!=='k'&&safeWithout(pf,color)) out.push({kind:'p',target:pf}); }
+  }
+  else if(p.type==='n'){
+    for(const [df,dr] of KN){ const nf=f+df,nr=r+dr; if(!onBoard(nf,nr))continue; const to=idx(nf,nr),t=board[to]; if(t&&t.color!==color&&t.type!=='k'&&safeWithout(to,color)) out.push({kind:'n',target:to}); }
+  }
+  else if(p.type==='b'){
+    for(const [df,dr] of [[1,1],[1,-1],[-1,1],[-1,-1]]){ let nf=f+df,nr=r+dr; while(onBoard(nf,nr)){ const to=idx(nf,nr),t=board[to]; if(t){ if(t.color!==color&&t.type!=='k'&&safeWithout(to,color)) out.push({kind:'b',target:to}); break; } nf+=df;nr+=dr; } }
+  }
+  else if(p.type==='r'){
+    for(let i=0;i<64;i++){ if(i===from) continue; const q=board[i]; if(!q||q.color!==color||q.type==='k') continue; const b=board.slice(); const tmp=b[from]; b[from]=b[i]; b[i]=tmp; if(!kingAttacked(b,color)) out.push({kind:'r',target:i}); }
+  }
+  else if(p.type==='k'){
+    for(const [df,dr] of KN){ const nf=f+df,nr=r+dr; if(!onBoard(nf,nr))continue; const to=idx(nf,nr); if(kingJumpOk(from,to)) out.push({kind:'k',target:to}); }
+  }
+  return out;
+}
+
+function hasAnyAbility(color){
+  for(let i=0;i<64;i++){ const p=board[i]; if(p&&p.color===color){ const a=ABIL[p.type]; if(!a) continue; if(cds[color][a.key]>0) continue; if(abilityOptions(i).length) return true; } }
+  return false;
 }
 
 function updateAbilityUI(){
@@ -590,72 +624,62 @@ function updateAbilityUI(){
   const a=ABIL[p.type];
   if(!a){ abilityHint.textContent = NAMES[p.type]+' — без способности.'; return; }
   abilityBtn.classList.remove('hidden');
-  const av=abilityAvailable(p);
-  abilityBtn.disabled=!av.ok;
   abilityBtn.textContent='⚡ '+a.name+' ('+NAMES[p.type]+')';
-  abilityHint.textContent = av.ok ? 'Нажми, чтобы активировать.' : (av.reason||'недоступно');
   const cd=cds[p.color][a.key];
-  if(cd>0) cdInfo.textContent='Перезарядка: '+cd+' х.';
+  if(cd>0){ abilityBtn.disabled=true; abilityHint.textContent='Способность на перезарядке.'; cdInfo.textContent='КД: '+cd+' х.'; return; }
+  const opts=abilityOptions(selected);
+  abilityBtn.disabled = opts.length===0;
+  abilityHint.textContent = opts.length ? 'Нажми, чтобы активировать.' : 'Сейчас некого/некуда.';
 }
 
 function activateAbility(){
   if(!canAct()||selected===null) return;
-  const p=board[selected]; const av=abilityAvailable(p);
-  if(!av.ok) return;
-  const a=av.a;
-
-  if(p.type==='p'){ p.type='s'; shashkaCount[p.color]++; cds[p.color].pawn=CD_MAX; animHints={}; fxQueue.push({type:'spark',square:selected,icon:'Ш'}); afterAbility(p.color,false); return; }
-  if(p.type==='n'){ p.type='m'; cds[p.color].knight=CD_MAX; animHints={}; fxQueue.push({type:'spark',square:selected,icon:'К'}); afterAbility(p.color,false); return; }
-  if(p.type==='b'){ p.type='f'; p.life=2; cds[p.color].bishop=CD_MAX; animHints={}; fxQueue.push({type:'spark',square:selected,icon:'✦'}); afterAbility(p.color,false); return; }
-  if(p.type==='r'){ p.bomb={t:3, splash:true, owner:p.color}; cds[p.color].rook=CD_MAX; animHints={}; fxQueue.push({type:'spark',square:selected,icon:'Б'}); afterAbility(p.color,false); return; }
-  if(p.type==='k'){
-    abilityMode={type:'k', from:selected};
-    abilityTargets=[];
-    for(let i=0;i<64;i++){ const q=board[i]; if(q&&q.color===p.color&&i!==selected) abilityTargets.push(i); }
-    legalTargets=[]; render(); return;
-  }
-  if(p.type==='m'){
-    abilityMode={type:'m', from:selected};
-    abilityTargets=[];
-    for(let i=0;i<64;i++){ const q=board[i]; if(q&&q.color!==p.color&&q.type!=='k'&&q.type!=='q') abilityTargets.push(i); }
-    legalTargets=[]; render(); return;
-  }
+  const p=board[selected]; const a=ABIL[p.type]; if(!a) return;
+  if(cds[p.color][a.key]>0) return;
+  const opts=abilityOptions(selected);
+  if(!opts.length) return;
+  abilityMode={type:p.type, from:selected};
+  abilityTargets=opts.map(o=>o.target);
+  legalTargets=[];
+  render();
 }
 
 function resolveAbility(target){
-  const from=abilityMode.from, p=board[from]; const type=abilityMode.type;
-  if(type==='k'){
-    const q=board[target];
-    if(!q||q.color!==p.color||target===from){ abilityMode=null; abilityTargets=[]; render(); return; }
-    board[target]=p; board[from]=q;
-    skipTurns[p.color]=(skipTurns[p.color]||0)+2;
-    cds[p.color].king=CD_MAX;
-    lastMove={from, to:target};
+  if(!abilityMode) return;
+  const from=abilityMode.from, p=board[from];
+  if(!p){ abilityMode=null; abilityTargets=[]; render(); return; }
+  const opt=abilityOptions(from).find(o=>o.target===target);
+  if(!opt){ abilityMode=null; abilityTargets=[]; render(); return; }
+  const color=p.color, key=ABIL[p.type].key;
+  let captured=false;
+  if(opt.kind==='p' || opt.kind==='n' || opt.kind==='b'){
+    captured=true;
+    board[opt.target]=null;
+    fxQueue.push({type:'spark', square:opt.target, icon:'✦'});
+    lastMove={from, to:opt.target};
     animHints={};
+    cds[color][key]=CD_MAX;
+  } else if(opt.kind==='r'){
+    const other=board[opt.target];
+    const tmp=board[from]; board[from]=board[opt.target]; board[opt.target]=tmp;
+    animHints={teleport:[p.id, other.id]};
     fxQueue.push({type:'spark', square:from, icon:'⇄'});
-    fxQueue.push({type:'spark', square:target, icon:'⇄'});
-    abilityMode=null; abilityTargets=[]; selected=null; legalTargets=[];
-    afterAbility(p.color,false);
-    return;
+    fxQueue.push({type:'spark', square:opt.target, icon:'⇄'});
+    lastMove={from, to:opt.target};
+    cds[color][key]=CD_MAX;
+  } else if(opt.kind==='k'){
+    const cap=board[opt.target]||null; captured=!!cap;
+    board[opt.target]=p; board[from]=null;
+    if(color==='w'){ castling.wK=false; castling.wQ=false; } else { castling.bK=false; castling.bQ=false; }
+    animHints={hop:p.id};
+    if(cap) fxQueue.push({type:'spark', square:opt.target, icon:'✦'});
+    lastMove={from, to:opt.target};
+    cds[color][key]=CD_MAX;
   }
-  if(type==='m'){
-    const q=board[target];
-    if(!q||q.color===p.color||q.type==='k'||q.type==='q'){ abilityMode=null; abilityTargets=[]; render(); return; }
-    q.pinnedBy=p.id; p.pinTarget=q.id;
-    cds[p.color].knight=CD_MAX;
-    lastMove={from, to:from};
-    animHints={};
-    fxQueue.push({type:'pin', square:target});
-    abilityMode=null; abilityTargets=[]; selected=null; legalTargets=[];
-    afterAbility(p.color,false);
-    return;
-  }
-}
-
-function afterAbility(actor, captured){
   cleanupPins();
+  epSquare=null;
   selected=null; legalTargets=[]; abilityMode=null; abilityTargets=[];
-  resolveTurn(actor, captured);
+  resolveTurn(color, captured, key);
 }
 
 /* ---------------- network ---------------- */
