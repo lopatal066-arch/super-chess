@@ -1,0 +1,773 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Супер Шахматы — способности</title>
+<style>
+  :root{
+    --bg:#0d1117; --panel:#161b22; --line:#30363d;
+    --light:#e9d7b7; --dark:#8a5a2b;
+    --gold:#e3b341; --accent:#58a6ff;
+    --sel:#4fd1c5; --move:#2ea043; --atk:#f85149; --ability:#a371f7;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; min-height:100vh; background:radial-gradient(circle at 50% -10%,#1b2233,#0d1117 60%);
+    color:#e6edf3; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    display:flex; flex-direction:column; align-items:center; padding:18px; gap:14px;
+  }
+  h1{margin:0; font-size:1.35rem; letter-spacing:.5px; font-weight:700; text-align:center}
+  h1 span{color:var(--gold)}
+  .wrap{display:flex; gap:18px; flex-wrap:wrap; justify-content:center; align-items:flex-start}
+  .board-shell{position:relative}
+  #board{
+    display:grid; grid-template-columns:repeat(8,1fr); grid-template-rows:repeat(8,1fr);
+    width:min(92vw,640px); aspect-ratio:1/1;
+    border:6px solid #3d2b17; border-radius:10px;
+    box-shadow:0 18px 50px rgba(0,0,0,.6), inset 0 0 0 2px #22160b;
+    overflow:hidden; user-select:none;
+  }
+  .sq{position:relative; display:flex; align-items:center; justify-content:center; cursor:pointer}
+  .sq.light{background:var(--light)}
+  .sq.dark{background:var(--dark)}
+  .sq .pc{
+    font-size:min(11vw,74px); line-height:1; cursor:pointer; pointer-events:none;
+    filter:drop-shadow(0 2px 2px rgba(0,0,0,.35));
+    transition:transform .08s ease;
+  }
+  .pc.w{color:#fff; text-shadow:0 0 2px #000,0 2px 3px rgba(0,0,0,.5)}
+  .pc.b{color:#111; text-shadow:0 0 2px #fff8,0 2px 3px rgba(0,0,0,.4)}
+  .sq.sel{box-shadow:inset 0 0 0 4px var(--sel)}
+  .sq.legal::after{
+    content:""; position:absolute; width:26%; height:26%; border-radius:50%;
+    background:rgba(46,160,67,.55); box-shadow:0 0 10px rgba(46,160,67,.6);
+  }
+  .sq.legal.cap::after{width:82%; height:82%; background:transparent; border:5px solid rgba(248,81,73,.75); box-shadow:none}
+  .sq.ability-target{box-shadow:inset 0 0 0 4px var(--ability); animation:pulse .9s infinite}
+  .sq.in-check{box-shadow:inset 0 0 0 5px var(--atk); animation:pulse .7s infinite}
+  @keyframes pulse{0%,100%{filter:brightness(1)}50%{filter:brightness(1.35)}}
+
+  .side{display:flex; flex-direction:column; gap:12px; width:min(92vw,300px)}
+  .panel{background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px}
+  .turn{font-size:1.05rem; font-weight:700; display:flex; align-items:center; gap:8px}
+  .dot{width:14px; height:14px; border-radius:50%; box-shadow:0 0 8px currentColor}
+  .status{font-size:.9rem; opacity:.85; min-height:1.2em; margin-top:4px}
+  #abilityBtn{
+    width:100%; padding:12px 14px; border-radius:10px; border:1px solid var(--ability);
+    background:linear-gradient(180deg,#2a1f45,#1a1430); color:#d6c7ff; font-weight:700;
+    font-size:.95rem; cursor:pointer; transition:.15s; letter-spacing:.3px;
+  }
+  #abilityBtn:hover:not(:disabled){background:linear-gradient(180deg,#3a2a63,#241a44); box-shadow:0 0 18px rgba(163,113,247,.45)}
+  #abilityBtn:disabled{opacity:.4; cursor:not-allowed; border-color:var(--line)}
+  #abilityBtn.hidden{display:none}
+  .hint{font-size:.8rem; opacity:.6; margin-top:6px}
+  .legend{font-size:.78rem; line-height:1.7; opacity:.9}
+  .legend b{color:var(--gold)}
+  .legend .k{display:inline-block; width:1.4em; text-align:center}
+  .btn-row{display:flex; gap:8px}
+  .btn-row button{
+    flex:1; padding:10px; border-radius:9px; border:1px solid var(--line);
+    background:#21262d; color:#e6edf3; font-weight:600; cursor:pointer; transition:.15s;
+  }
+  .btn-row button:hover{background:#2d333b; border-color:#444c56}
+  .net-input{
+    width:100%; padding:10px 12px; border-radius:9px; border:1px solid var(--line);
+    background:#0d1117; color:#e6edf3; font-weight:700; letter-spacing:2px;
+    text-transform:uppercase; text-align:center; font-size:1rem; margin-bottom:8px;
+  }
+  .net-status{font-size:.82rem; opacity:.8; margin-bottom:8px; min-height:1.1em}
+  .net-ok{color:#3fb950}
+  .overlay{
+    position:fixed; inset:0; display:none; align-items:center; justify-content:center;
+    background:rgba(5,8,14,.72); backdrop-filter:blur(3px); z-index:20;
+  }
+  .overlay.show{display:flex}
+  .modal{background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:26px 30px; text-align:center; max-width:340px}
+  .modal h2{margin:0 0 6px; color:var(--gold)}
+  .modal p{margin:0 0 16px; opacity:.8; font-size:.9rem}
+  .modal button{padding:10px 22px; border-radius:10px; border:1px solid var(--gold); background:transparent; color:var(--gold); font-weight:700; cursor:pointer}
+  .modal button:hover{background:rgba(227,179,65,.12)}
+  .promo{display:flex; gap:10px; justify-content:center}
+  .promo button{font-size:2rem; padding:6px 12px; background:#21262d; border:1px solid var(--line); border-radius:10px; cursor:pointer}
+  .promo button:hover{border-color:var(--gold)}
+</style>
+</head>
+<body>
+  <h1>♛ Супер <span>Шахматы</span> — способности</h1>
+  <div class="wrap">
+    <div class="board-shell"><div id="board"></div></div>
+    <div class="side">
+      <div class="panel">
+        <div class="turn"><span class="dot" id="turnDot"></span><span id="turnText">Ход белых</span></div>
+        <div class="status" id="status"></div>
+      </div>
+      <div class="panel">
+        <button id="abilityBtn" class="hidden" disabled>Способность</button>
+        <div class="hint" id="abilityHint">Выбери фигуру, чтобы увидеть способность.</div>
+      </div>
+      <div class="panel">
+        <div class="net-status" id="netStatus">Игра с другом по сети</div>
+        <input id="roomInput" class="net-input" maxlength="5" placeholder="КОД">
+        <div class="btn-row">
+          <button id="hostBtn">Создать игру</button>
+          <button id="joinBtn">Подключиться</button>
+        </div>
+      </div>
+      <div class="panel legend">
+        <b>Способности (по одной на фигуру):</b><br>
+        <span class="k">♙</span> <b>Рывок</b> — прыжок на 2 клетки в любой момент<br>
+        <span class="k">♘</span> <b>Обмен</b> — меняется местами с союзной фигурой<br>
+        <span class="k">♗</span> <b>Прострел</b> — бьёт по любой диагонали сквозь фигуры<br>
+        <span class="k">♖</span> <b>Таран</b> — бьёт по любой линии сквозь фигуры<br>
+        <span class="k">♕</span> <b>Нова</b> — уничтожает всех врагов вокруг<br>
+        <span class="k">♔</span> <b>Телепорт</b> — прыжок на любую безопасную клетку
+      </div>
+      <div class="btn-row">
+        <button id="newBtn">Новая игра</button>
+        <button id="flipBtn">Перевернуть</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="overlay">
+    <div class="modal" id="modal"></div>
+  </div>
+
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script>
+"use strict";
+
+const GLYPH = {
+  w:{k:'♔',q:'♕',r:'♖',b:'♗',n:'♘',p:'♙'},
+  b:{k:'♚',q:'♛',r:'♜',b:'♝',n:'♞',p:'♟'}
+};
+const NAMES = {k:'Король',q:'Ферзь',r:'Ладья',b:'Слон',n:'Конь',p:'Пешка'};
+const ABILITY = {p:'Рывок',n:'Обмен',b:'Прострел',r:'Таран',q:'Нова',k:'Телепорт'};
+
+const fileOf = i => i % 8;
+const rankOf = i => Math.floor(i / 8);
+const idx = (f,r) => r*8 + f;
+const onBoard = (f,r) => f>=0 && f<8 && r>=0 && r<8;
+
+let board = [];
+let turn = 'w';
+let selected = null;
+let legalTargets = [];
+let abilityMode = null;
+let abilityTargets = [];
+let epSquare = null;
+let castling = {wK:true,wQ:true,bK:true,bQ:true};
+let gameOver = false;
+let flipped = false;
+let lastMove = null;
+
+/* сеть */
+let mqttClient = null;
+let online = false;
+let myColor = null;
+let roomCode = '';
+const myClientId = 'p' + Math.random().toString(16).slice(2, 10);
+
+const boardEl = document.getElementById('board');
+const turnText = document.getElementById('turnText');
+const turnDot = document.getElementById('turnDot');
+const statusEl = document.getElementById('status');
+const abilityBtn = document.getElementById('abilityBtn');
+const abilityHint = document.getElementById('abilityHint');
+const overlay = document.getElementById('overlay');
+const modal = document.getElementById('modal');
+const netStatus = document.getElementById('netStatus');
+const roomInput = document.getElementById('roomInput');
+
+function newGame(){
+  board = new Array(64).fill(null);
+  const back = ['r','n','b','q','k','b','n','r'];
+  for(let f=0; f<8; f++){
+    board[idx(f,0)] = {type:back[f], color:'w', used:false};
+    board[idx(f,1)] = {type:'p', color:'w', used:false};
+    board[idx(f,6)] = {type:'p', color:'b', used:false};
+    board[idx(f,7)] = {type:back[f], color:'b', used:false};
+  }
+  turn='w'; selected=null; legalTargets=[]; abilityMode=null; abilityTargets=[];
+  epSquare=null; castling={wK:true,wQ:true,bK:true,bQ:true};
+  gameOver=false; lastMove=null;
+  overlay.classList.remove('show');
+  render(); updateStatus();
+  if(online) broadcastState();
+}
+
+function opponent(c){ return c==='w'?'b':'w'; }
+
+function isAttacked(b, square, byColor){
+  const f = fileOf(square), r = rankOf(square);
+  const kn=[[1,2],[2,1],[2,-1],[1,-2],[-1,-2],[-2,-1],[-2,1],[-1,2]];
+  for(const [df,dr] of kn){
+    const nf=f+df, nr=r+dr;
+    if(onBoard(nf,nr)){ const p=b[idx(nf,nr)]; if(p && p.color===byColor && p.type==='n') return true; }
+  }
+  for(let df=-1; df<=1; df++) for(let dr=-1; dr<=1; dr++){
+    if(!df && !dr) continue;
+    const nf=f+df, nr=r+dr;
+    if(onBoard(nf,nr)){ const p=b[idx(nf,nr)]; if(p && p.color===byColor && p.type==='k') return true; }
+  }
+  const pr = byColor==='w' ? r-1 : r+1;
+  for(const df of [-1,1]){
+    const nf=f+df;
+    if(onBoard(nf,pr)){ const p=b[idx(nf,pr)]; if(p && p.color===byColor && p.type==='p') return true; }
+  }
+  const rookDirs=[[1,0],[-1,0],[0,1],[0,-1]];
+  const bishopDirs=[[1,1],[1,-1],[-1,1],[-1,-1]];
+  for(const [df,dr] of rookDirs){
+    let nf=f+df, nr=r+dr;
+    while(onBoard(nf,nr)){
+      const p=b[idx(nf,nr)];
+      if(p){ if(p.color===byColor && (p.type==='r'||p.type==='q')) return true; break; }
+      nf+=df; nr+=dr;
+    }
+  }
+  for(const [df,dr] of bishopDirs){
+    let nf=f+df, nr=r+dr;
+    while(onBoard(nf,nr)){
+      const p=b[idx(nf,nr)];
+      if(p){ if(p.color===byColor && (p.type==='b'||p.type==='q')) return true; break; }
+      nf+=df; nr+=dr;
+    }
+  }
+  return false;
+}
+
+function kingSquare(b, color){
+  for(let i=0;i<64;i++){ const p=b[i]; if(p && p.type==='k' && p.color===color) return i; }
+  return -1;
+}
+function kingAttacked(b, color){
+  const ks = kingSquare(b, color);
+  if(ks<0) return false;
+  return isAttacked(b, ks, opponent(color));
+}
+
+function getMoves(from){
+  const b = board;
+  const p = b[from];
+  if(!p) return [];
+  const moves = [];
+  const f = fileOf(from), r = rankOf(from), color = p.color;
+  const push = (to, extra) => {
+    const t = b[to];
+    if(t && t.color===color) return;
+    moves.push(Object.assign({from, to}, extra||{}));
+  };
+
+  if(p.type==='p'){
+    const dir = color==='w' ? 1 : -1;
+    const startRank = color==='w' ? 1 : 6;
+    const promoRank = color==='w' ? 7 : 0;
+    const one = from + 8*dir;
+    if(one>=0 && one<64 && !b[one]){
+      moves.push({from, to:one, promo: rankOf(one)===promoRank});
+      const two = from + 16*dir;
+      if(r===startRank && !b[two]) moves.push({from, to:two});
+    }
+    for(const df of [-1,1]){
+      const nf=f+df, nr=r+dir;
+      if(onBoard(nf,nr)){
+        const to = idx(nf,nr), t = b[to];
+        if(t && t.color!==color) moves.push({from, to, promo: nr===promoRank});
+        else if(!t && to===epSquare) moves.push({from, to, ep:true});
+      }
+    }
+  }
+  else if(p.type==='n'){
+    const kn=[[1,2],[2,1],[2,-1],[1,-2],[-1,-2],[-2,-1],[-2,1],[-1,2]];
+    for(const [df,dr] of kn){ const nf=f+df, nr=r+dr; if(onBoard(nf,nr)) push(idx(nf,nr)); }
+  }
+  else if(p.type==='k'){
+    for(let df=-1; df<=1; df++) for(let dr=-1; dr<=1; dr++){
+      if(!df && !dr) continue;
+      const nf=f+df, nr=r+dr;
+      if(onBoard(nf,nr)) push(idx(nf,nr));
+    }
+    if(color==='w' && from===4){
+      if(castling.wK && !b[5] && !b[6] && b[7] && b[7].type==='r' && b[7].color==='w'
+         && !isAttacked(b,4,'b') && !isAttacked(b,5,'b') && !isAttacked(b,6,'b'))
+        moves.push({from, to:6, castle:'K'});
+      if(castling.wQ && !b[1] && !b[2] && !b[3] && b[0] && b[0].type==='r' && b[0].color==='w'
+         && !isAttacked(b,4,'b') && !isAttacked(b,3,'b') && !isAttacked(b,2,'b'))
+        moves.push({from, to:2, castle:'Q'});
+    }
+    if(color==='b' && from===60){
+      if(castling.bK && !b[61] && !b[62] && b[63] && b[63].type==='r' && b[63].color==='b'
+         && !isAttacked(b,60,'w') && !isAttacked(b,61,'w') && !isAttacked(b,62,'w'))
+        moves.push({from, to:62, castle:'K'});
+      if(castling.bQ && !b[57] && !b[58] && !b[59] && b[56] && b[56].type==='r' && b[56].color==='b'
+         && !isAttacked(b,60,'w') && !isAttacked(b,59,'w') && !isAttacked(b,58,'w'))
+        moves.push({from, to:58, castle:'Q'});
+    }
+  }
+  else {
+    let dirs;
+    if(p.type==='r') dirs=[[1,0],[-1,0],[0,1],[0,-1]];
+    else if(p.type==='b') dirs=[[1,1],[1,-1],[-1,1],[-1,-1]];
+    else dirs=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+    for(const [df,dr] of dirs){
+      let nf=f+df, nr=r+dr;
+      while(onBoard(nf,nr)){
+        const to=idx(nf,nr), t=b[to];
+        if(t && t.color===color) break;
+        moves.push({from, to});
+        if(t) break;
+        nf+=df; nr+=dr;
+      }
+    }
+  }
+  return moves;
+}
+
+function simulate(m){
+  const b = board.slice();
+  const p = b[m.from];
+  b[m.to] = p;
+  b[m.from] = null;
+  if(m.ep){ const victim = m.to + (p.color==='w' ? -8 : 8); b[victim] = null; }
+  if(m.castle==='K'){
+    if(p.color==='w'){ b[5]=b[7]; b[7]=null; } else { b[61]=b[63]; b[63]=null; }
+  }
+  if(m.castle==='Q'){
+    if(p.color==='w'){ b[3]=b[0]; b[0]=null; } else { b[59]=b[56]; b[56]=null; }
+  }
+  if(m.promo){ b[m.to] = {type:'q', color:p.color, used:false}; }
+  return b;
+}
+
+function legalMovesFrom(from){
+  const p = board[from];
+  if(!p) return [];
+  return getMoves(from).filter(m => {
+    const nb = simulate(m);
+    return !kingAttacked(nb, p.color);
+  });
+}
+
+function hasAnyLegalMove(color){
+  for(let i=0;i<64;i++){
+    const p = board[i];
+    if(p && p.color===color){
+      const ms = getMoves(i).filter(m => !kingAttacked(simulate(m), color));
+      if(ms.length) return true;
+    }
+  }
+  return false;
+}
+
+function makeMove(m){
+  const p = board[m.from];
+  const captured = board[m.to];
+  const wasDouble = p.type==='p' && Math.abs(m.to-m.from)===16;
+
+  board[m.to] = p;
+  board[m.from] = null;
+  if(m.ep){ const victim = m.to + (p.color==='w' ? -8 : 8); board[victim]=null; }
+  if(m.castle==='K'){
+    if(p.color==='w'){ board[5]=board[7]; board[7]=null; } else { board[61]=board[63]; board[63]=null; }
+  }
+  if(m.castle==='Q'){
+    if(p.color==='w'){ board[3]=board[0]; board[0]=null; } else { board[59]=board[56]; board[56]=null; }
+  }
+  if(m.promo){ board[m.to] = {type:'q', color:p.color, used:false}; }
+
+  if(p.type==='k'){ if(p.color==='w'){castling.wK=castling.wQ=false;} else {castling.bK=castling.bQ=false;} }
+  if(p.type==='r'){
+    if(m.from===0) castling.wQ=false;
+    if(m.from===7) castling.wK=false;
+    if(m.from===56) castling.bQ=false;
+    if(m.from===63) castling.bK=false;
+  }
+  if(captured && captured.type==='r'){
+    if(m.to===0) castling.wQ=false;
+    if(m.to===7) castling.wK=false;
+    if(m.to===56) castling.bQ=false;
+    if(m.to===63) castling.bK=false;
+  }
+
+  epSquare = wasDouble ? (m.from + m.to)/2 : null;
+  lastMove = {from:m.from, to:m.to};
+  selected=null; legalTargets=[]; abilityMode=null; abilityTargets=[];
+  finishTurn();
+}
+
+function finishTurn(){
+  turn = opponent(turn);
+  const inCheck = kingAttacked(board, turn);
+  const any = hasAnyLegalMove(turn);
+  if(!any){
+    gameOver = true;
+    if(inCheck) showEnd((turn==='w'?'Чёрные':'Белые') + ' побеждают (мат)');
+    else showEnd('Ничья — пат');
+  }
+  render(); updateStatus();
+  broadcastState();
+}
+
+function updateStatus(){
+  turnDot.style.color = turn==='w' ? '#fff' : '#111';
+  turnDot.style.background = turn==='w' ? '#fff' : '#111';
+  turnDot.style.boxShadow = turn==='w' ? '0 0 8px #fff' : '0 0 8px #000';
+  turnText.textContent = (turn==='w'?'Ход белых':'Ход чёрных');
+  if(gameOver) return;
+  const inCheck = kingAttacked(board, turn);
+  if(inCheck) statusEl.textContent = '⚠ Шах!';
+  else if(online && myColor && turn!==myColor) statusEl.textContent = 'Ход соперника…';
+  else statusEl.textContent = '';
+}
+
+function showEnd(msg){
+  modal.innerHTML = `<h2>Конец игры</h2><p>${msg}</p><button id="againBtn">Играть снова</button>`;
+  overlay.classList.add('show');
+  document.getElementById('againBtn').onclick = newGame;
+}
+
+function render(){
+  boardEl.innerHTML = '';
+  const checkSq = !gameOver ? kingSquare(board, turn) : -1;
+  const inCheck = checkSq>=0 && kingAttacked(board, turn);
+
+  for(let dr=0; dr<8; dr++){
+    for(let df=0; df<8; df++){
+      const r = flipped ? dr : 7-dr;
+      const f = flipped ? 7-df : df;
+      const i = idx(f,r);
+      const sq = document.createElement('div');
+      sq.className = 'sq ' + ((f+r)%2===0 ? 'dark' : 'light');
+      sq.dataset.i = i;
+
+      if(lastMove && (i===lastMove.from || i===lastMove.to))
+        sq.style.background = (f+r)%2===0 ? '#7a6a2b' : '#c9b96b';
+
+      const p = board[i];
+      if(p){
+        const span = document.createElement('span');
+        span.className = 'pc ' + p.color;
+        span.textContent = GLYPH[p.color][p.type];
+        sq.appendChild(span);
+      }
+
+      if(selected===i) sq.classList.add('sel');
+      if(legalTargets.includes(i)){ sq.classList.add('legal'); if(board[i]) sq.classList.add('cap'); }
+      if(abilityTargets.includes(i)) sq.classList.add('ability-target');
+      if(inCheck && i===checkSq) sq.classList.add('in-check');
+
+      sq.addEventListener('click', () => onSquareClick(i));
+      boardEl.appendChild(sq);
+    }
+  }
+  updateAbilityUI();
+}
+
+function canAct(){
+  if(gameOver) return false;
+  if(online && myColor && turn!==myColor) return false;
+  return true;
+}
+
+function onSquareClick(i){
+  if(!canAct()) return;
+
+  if(abilityMode){
+    if(abilityTargets.includes(i)){ resolveAbility(i); return; }
+    abilityMode=null; abilityTargets=[];
+  }
+
+  const p = board[i];
+
+  if(selected!==null){
+    const mv = legalTargets.includes(i) ? legalMovesFrom(selected).find(m=>m.to===i) : null;
+    if(mv){
+      if(mv.promo){ askPromotion(mv); return; }
+      makeMove(mv); return;
+    }
+  }
+
+  if(p && p.color===turn){
+    selected = i;
+    legalTargets = legalMovesFrom(i).map(m=>m.to);
+    abilityMode=null; abilityTargets=[];
+    render();
+    return;
+  }
+
+  selected=null; legalTargets=[]; render();
+}
+
+function askPromotion(mv){
+  modal.innerHTML = `<h2>Превращение</h2><p>Выбери фигуру</p><div class="promo">
+    <button data-t="q">♕</button><button data-t="r">♖</button><button data-t="b">♗</button><button data-t="n">♘</button></div>`;
+  overlay.classList.add('show');
+  modal.querySelectorAll('.promo button').forEach(btn=>{
+    btn.onclick = ()=>{
+      overlay.classList.remove('show');
+      makeMoveWithPromo(mv, btn.dataset.t);
+    };
+  });
+}
+
+function makeMoveWithPromo(mv, type){
+  const p = board[mv.from];
+  const captured = board[mv.to];
+  const wasDouble = p.type==='p' && Math.abs(mv.to-mv.from)===16;
+  board[mv.to] = {type, color:p.color, used:false};
+  board[mv.from] = null;
+  if(mv.ep){ const victim = mv.to + (p.color==='w'?-8:8); board[victim]=null; }
+  if(captured && captured.type==='r'){
+    if(mv.to===0) castling.wQ=false;
+    if(mv.to===7) castling.wK=false;
+    if(mv.to===56) castling.bQ=false;
+    if(mv.to===63) castling.bK=false;
+  }
+  epSquare = wasDouble ? (mv.from+mv.to)/2 : null;
+  lastMove={from:mv.from, to:mv.to};
+  selected=null; legalTargets=[]; abilityMode=null; abilityTargets=[];
+  finishTurn();
+}
+
+/* ---------------- Способности ---------------- */
+
+function abilityTargetsFor(from){
+  const p = board[from];
+  if(!p || p.used) return [];
+  const out = [];
+  const f = fileOf(from), r = rankOf(from), color = p.color;
+
+  if(p.type==='p'){
+    const dir = color==='w' ? 1 : -1;
+    const mid = from + 8*dir, dest = from + 16*dir;
+    if(dest>=0 && dest<64 && !board[mid] && !board[dest]) out.push(dest);
+  }
+  else if(p.type==='n'){
+    for(let i=0;i<64;i++){ const q=board[i]; if(q && q.color===color && i!==from) out.push(i); }
+  }
+  else if(p.type==='b'){
+    for(let i=0;i<64;i++){
+      if(i===from) continue;
+      const q=board[i];
+      if(!q || q.color===color) continue;
+      const df=Math.abs(fileOf(i)-f), dr=Math.abs(rankOf(i)-r);
+      if(df===dr && df>0) out.push(i);
+    }
+  }
+  else if(p.type==='r'){
+    for(let i=0;i<64;i++){
+      if(i===from) continue;
+      const q=board[i];
+      if(!q || q.color===color) continue;
+      if(fileOf(i)===f || rankOf(i)===r) out.push(i);
+    }
+  }
+  else if(p.type==='k'){
+    for(let i=0;i<64;i++){
+      if(board[i]) continue;
+      const nb = board.slice();
+      nb[from]=null; nb[i]={type:'k', color, used:true};
+      if(!kingAttacked(nb, color)) out.push(i);
+    }
+  }
+  return out;
+}
+
+function activateAbility(){
+  if(!canAct()) return;
+  if(selected===null) return;
+  const p = board[selected];
+  if(!p || p.color!==turn || p.used) return;
+
+  if(p.type==='q'){
+    const f=fileOf(selected), r=rankOf(selected);
+    let killed=0;
+    for(let df=-1; df<=1; df++) for(let dr=-1; dr<=1; dr++){
+      if(!df && !dr) continue;
+      const nf=f+df, nr=r+dr;
+      if(!onBoard(nf,nr)) continue;
+      const to=idx(nf,nr), t=board[to];
+      if(t && t.color!==p.color && t.type!=='k'){ board[to]=null; killed++; }
+    }
+    p.used = true;
+    lastMove = {from:selected, to:selected};
+    selected=null; legalTargets=[]; abilityMode=null; abilityTargets=[];
+    if(killed===0){ statusEl.textContent='Нова никого не задела.'; }
+    finishTurn();
+    return;
+  }
+
+  abilityMode = {type:p.type, from:selected};
+  abilityTargets = abilityTargetsFor(selected);
+  legalTargets = [];
+  render();
+}
+
+function resolveAbility(target){
+  const from = abilityMode.from;
+  const p = board[from];
+  const color = p.color;
+  const mode = abilityMode.type;
+
+  let ok = true;
+
+  if(mode==='p'){
+    const dir = color==='w'?1:-1;
+    const mid = from + 8*dir, dest = from + 16*dir;
+    if(target!==dest || board[mid] || board[dest]) ok=false;
+    if(ok){ board[dest]=p; board[from]=null; }
+  }
+  else if(mode==='n'){
+    const q = board[target];
+    if(!q || q.color!==color || target===from) ok=false;
+    if(ok){ board[target]=p; board[from]=q; }
+  }
+  else if(mode==='b' || mode==='r'){
+    const q = board[target];
+    if(!q || q.color===color) ok=false;
+    if(mode==='b' && Math.abs(fileOf(target)-fileOf(from))!==Math.abs(rankOf(target)-rankOf(from))) ok=false;
+    if(mode==='r' && fileOf(target)!==fileOf(from) && rankOf(target)!==rankOf(from)) ok=false;
+    if(ok){
+      if(q.type==='r'){
+        if(target===0) castling.wQ=false;
+        if(target===7) castling.wK=false;
+        if(target===56) castling.bQ=false;
+        if(target===63) castling.bK=false;
+      }
+      board[target]=p; board[from]=null;
+    }
+  }
+  else if(mode==='k'){
+    if(board[target]) ok=false;
+    if(ok){
+      const nb = board.slice();
+      nb[from]=null; nb[target]=p;
+      if(kingAttacked(nb, color)) ok=false;
+      else { board[target]=p; board[from]=null; }
+    }
+  }
+
+  if(!ok){ abilityMode=null; abilityTargets=[]; render(); return; }
+
+  p.used = true;
+  epSquare = null;
+  lastMove = {from, to:target};
+  selected=null; legalTargets=[]; abilityMode=null; abilityTargets=[];
+  finishTurn();
+}
+
+function updateAbilityUI(){
+  abilityBtn.classList.add('hidden');
+  if(gameOver){ abilityHint.textContent=''; return; }
+  if(selected===null){ abilityHint.textContent='Выбери фигуру, чтобы увидеть способность.'; return; }
+  const p = board[selected];
+  if(!p || p.color!==turn){ abilityHint.textContent=''; return; }
+  if(p.used){ abilityHint.textContent = 'Способность «' + NAMES[p.type] + '» уже использована.'; return; }
+  const name = ABILITY[p.type];
+  abilityBtn.classList.remove('hidden');
+  abilityBtn.disabled = false;
+  abilityBtn.textContent = '⚡ ' + name + ' (' + NAMES[p.type] + ')';
+  abilityHint.textContent = 'Одна способность на фигуру.';
+  if(abilityMode){
+    abilityHint.textContent = 'Выбери цель для «' + name + '».';
+  }
+}
+
+/* ---------------- Сеть ---------------- */
+
+function setNetStatus(t, ok){
+  netStatus.textContent = t;
+  netStatus.classList.toggle('net-ok', !!ok);
+}
+
+function randomCode(){
+  const a='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let s='';
+  for(let i=0;i<5;i++) s += a[Math.floor(Math.random()*a.length)];
+  return s;
+}
+
+function serializeState(){
+  return {
+    board: board.map(p => p ? {type:p.type,color:p.color,used:p.used} : null),
+    turn, epSquare, castling, gameOver, lastMove
+  };
+}
+
+function applyState(s){
+  board = s.board.map(p => p ? {type:p.type,color:p.color,used:p.used} : null);
+  turn = s.turn; epSquare = s.epSquare; castling = s.castling;
+  gameOver = s.gameOver; lastMove = s.lastMove;
+  selected=null; legalTargets=[]; abilityMode=null; abilityTargets=[];
+  if(gameOver){
+    const inCheck = kingAttacked(board, turn);
+    const any = hasAnyLegalMove(turn);
+    if(!any){ if(inCheck) showEnd((turn==='w'?'Чёрные':'Белые')+' побеждают (мат)'); else showEnd('Ничья — пат'); }
+    else overlay.classList.remove('show');
+  } else {
+    overlay.classList.remove('show');
+  }
+  render(); updateStatus();
+}
+
+function broadcastState(){
+  if(!online || !mqttClient) return;
+  const topic = 'superchess/' + roomCode + '/state';
+  mqttClient.publish(topic, JSON.stringify({from:myClientId, type:'state', state: serializeState()}), {retain:true, qos:0});
+}
+
+function startNet(color, code){
+  if(mqttClient){ setNetStatus('Ты уже в сети'); return; }
+  myColor = color; roomCode = code;
+  setNetStatus('Подключаюсь…');
+  const topic = 'superchess/' + code + '/state';
+  mqttClient = mqtt.connect('wss://broker.hivemq.com:8884/mqtt', {
+    clientId: 'sch_' + Math.random().toString(16).slice(2,10),
+    clean: true, reconnectPeriod: 3000, connectTimeout: 8000
+  });
+  mqttClient.on('connect', () => {
+    mqttClient.subscribe(topic, {qos:0}, (err) => {
+      if(err){ setNetStatus('Ошибка подписки'); return; }
+      online = true;
+      setNetStatus((color==='w' ? 'Ты — белые. ' : 'Ты — чёрные. ') + 'Комната ' + code, true);
+      if(color==='w') broadcastState();
+    });
+  });
+  mqttClient.on('message', (t, payload) => {
+    if(t !== topic) return;
+    try{
+      const msg = JSON.parse(payload.toString());
+      if(msg.from === myClientId) return;
+      if(msg.type === 'state') applyState(msg.state);
+    }catch(_){}
+  });
+  mqttClient.on('error', () => { setNetStatus('Ошибка сети'); });
+  mqttClient.on('offline', () => { setNetStatus('Нет связи с сетью…'); });
+  mqttClient.on('reconnect', () => { setNetStatus('Переподключение…'); });
+}
+
+function hostGame(){
+  if(mqttClient) return;
+  const code = randomCode();
+  roomInput.value = code;
+  startNet('w', code);
+}
+
+function joinGame(){
+  if(mqttClient) return;
+  const code = roomInput.value.trim().toUpperCase();
+  if(code.length < 4){ setNetStatus('Введи код комнаты'); return; }
+  startNet('b', code);
+}
+
+abilityBtn.addEventListener('click', activateAbility);
+document.getElementById('newBtn').addEventListener('click', newGame);
+document.getElementById('flipBtn').addEventListener('click', ()=>{ flipped=!flipped; render(); });
+document.getElementById('hostBtn').addEventListener('click', hostGame);
+document.getElementById('joinBtn').addEventListener('click', joinGame);
+
+newGame();
+</script>
+</body>
+</html>
