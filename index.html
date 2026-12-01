@@ -210,7 +210,7 @@ const SVGNS='http://www.w3.org/2000/svg';
 
 legendEl.innerHTML =
   '<b>Способности:</b><br>'+
-  '♙ <b>Пешка — Укол</b>: бьёт фигуру прямо перед собой, стоя на месте.<br>'+
+  '♙ <b>Пешка — Укол</b>: бьёт фигуру перед собой или по двум передним диагоналям, стоя на месте.<br>'+
   '♘ <b>Конь — Наскок</b>: бьёт как конь и остаётся на месте.<br>'+
   '♗ <b>Слон — Луч</b>: бьёт первую фигуру по диагонали, не сходя с места.<br>'+
   '♖ <b>Ладья — Переброска</b>: мгновенно меняется местами с любой своей фигурой (кроме короля).<br>'+
@@ -695,8 +695,13 @@ function abilityOptions(from){
   if(cds[color][a.key]>0) return [];
   const f=fileOf(from), r=rankOf(from), out=[];
   if(p.type==='p'){
-    const pf=from+(color==='w'?8:-8);
-    if(pf>=0&&pf<64){ const t=board[pf]; if(t&&t.color!==color&&t.type!=='k'&&safeWithout(pf,color)) out.push({kind:'p',target:pf}); }
+    const nr=r+(color==='w'?1:-1);
+    for(let df=-1; df<=1; df++){
+      const nf=f+df;
+      if(!onBoard(nf,nr)) continue;
+      const to=idx(nf,nr), t=board[to];
+      if(t && t.color!==color && t.type!=='k' && safeWithout(to,color)) out.push({kind:'p',target:to});
+    }
   }
   else if(p.type==='n'){
     for(const [df,dr] of KN){ const nf=f+df,nr=r+dr; if(!onBoard(nf,nr))continue; const to=idx(nf,nr),t=board[to]; if(t&&t.color!==color&&t.type!=='k'&&safeWithout(to,color)) out.push({kind:'n',target:to}); }
