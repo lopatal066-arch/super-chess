@@ -31,7 +31,7 @@
   #pieces{pointer-events:none}
   #fx{pointer-events:none; overflow:hidden}
   #arrows{pointer-events:none; overflow:visible}
-  #arrows line{stroke-linecap:round}
+  #arrows line,#arrows path{filter:drop-shadow(0 1px 2px rgba(0,0,0,.45))}
   .sq{position:relative; display:flex; align-items:center; justify-content:center; cursor:pointer}
   .sq.light{background:var(--light)}
   .sq.dark{background:var(--dark)}
@@ -565,25 +565,33 @@ function drawArrow(svg, from, to, color, opacity, dashed){
   const dx=x2-x1, dy=y2-y1, len=Math.hypot(dx,dy);
   if(len<0.05) return;
   const ux=dx/len, uy=dy/len;
-  const headLen=0.34, headW=0.34;
-  const ex=x2-ux*headLen, ey=y2-uy*headLen;
+  const headLen=0.42, headW=0.40, shaftW=0.18;
+  const ex=x2-ux*(headLen*0.55), ey=y2-uy*(headLen*0.55);
   const line=document.createElementNS(SVGNS,'line');
   line.setAttribute('x1',x1); line.setAttribute('y1',y1);
   line.setAttribute('x2',ex); line.setAttribute('y2',ey);
-  line.setAttribute('stroke',color); line.setAttribute('stroke-width','0.15');
+  line.setAttribute('stroke',color); line.setAttribute('stroke-width',shaftW);
+  line.setAttribute('stroke-linecap','round');
   line.setAttribute('opacity',opacity);
-  if(dashed) line.setAttribute('stroke-dasharray','0.2 0.14');
+  if(dashed) line.setAttribute('stroke-dasharray','0.22 0.16');
   svg.appendChild(line);
   const bx=x2-ux*headLen, by=y2-uy*headLen;
   const px=-uy, py=ux;
-  const poly=document.createElementNS(SVGNS,'polygon');
-  poly.setAttribute('points',
-    x2+','+y2+' '+
-    (bx+px*headW)+','+(by+py*headW)+' '+
-    (bx-px*headW)+','+(by-py*headW));
-  poly.setAttribute('fill',color);
-  poly.setAttribute('opacity',opacity);
-  svg.appendChild(poly);
+  const bkx=bx-ux*0.14, bky=by-uy*0.14;
+  const path=document.createElementNS(SVGNS,'path');
+  const lx=bx+px*headW, ly=by+py*headW;
+  const rx=bx-px*headW, ry=by-py*headW;
+  path.setAttribute('d',
+    'M'+x2+','+y2+' '+
+    'L'+lx+','+ly+' '+
+    'Q'+bkx+','+bky+' '+rx+','+ry+' Z');
+  path.setAttribute('fill',color);
+  path.setAttribute('stroke',color);
+  path.setAttribute('stroke-width','0.06');
+  path.setAttribute('stroke-linejoin','round');
+  path.setAttribute('stroke-linecap','round');
+  path.setAttribute('opacity',opacity);
+  svg.appendChild(path);
 }
 function renderArrows(){
   const svg=document.getElementById('arrows'); if(!svg) return;
@@ -642,7 +650,7 @@ window.addEventListener('pointerup', ()=>{
     justDragged=true;
     setTimeout(()=>{ justDragged=false; }, 0);
   } else if(d.button===2){
-    privateArrows=[]; renderArrows();
+    clearArrows();
     justDragged=true;
     setTimeout(()=>{ justDragged=false; }, 0);
   }
