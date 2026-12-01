@@ -20,15 +20,25 @@
   h1 span{color:var(--gold)}
   .wrap{display:flex; gap:16px; flex-wrap:wrap; justify-content:center; align-items:flex-start}
   #board{
-    display:grid; grid-template-columns:repeat(8,1fr); grid-template-rows:repeat(8,1fr);
+    position:relative;
     width:min(92vw,600px); aspect-ratio:1/1;
     border:6px solid #3d2b17; border-radius:10px;
     box-shadow:0 18px 50px rgba(0,0,0,.6), inset 0 0 0 2px #22160b;
     overflow:hidden; user-select:none;
   }
+  .layer{position:absolute; inset:0}
+  #squares{display:grid; grid-template-columns:repeat(8,1fr); grid-template-rows:repeat(8,1fr)}
+  #pieces{pointer-events:none}
+  #fx{pointer-events:none; overflow:hidden}
   .sq{position:relative; display:flex; align-items:center; justify-content:center; cursor:pointer}
   .sq.light{background:var(--light)}
   .sq.dark{background:var(--dark)}
+  .piece{
+    position:absolute; width:12.5%; height:12.5%;
+    display:flex; align-items:center; justify-content:center;
+    transition:left .22s cubic-bezier(.22,.8,.24,1), top .22s cubic-bezier(.22,.8,.24,1);
+    will-change:left, top;
+  }
   .pc{
     font-size:min(10.5vw,68px); line-height:1; pointer-events:none; position:relative;
     filter:drop-shadow(0 2px 2px rgba(0,0,0,.35));
@@ -51,6 +61,28 @@
   .sq.ability-target{box-shadow:inset 0 0 0 4px var(--ability); animation:pulse .9s infinite}
   .sq.in-check{box-shadow:inset 0 0 0 5px var(--atk); animation:pulse .7s infinite}
   @keyframes pulse{0%,100%{filter:brightness(1)}50%{filter:brightness(1.35)}}
+
+  .piece.spawn{ animation: spawnPop .30s ease }
+  .piece.captured{ animation: capOut .30s ease forwards }
+  .piece.hop{ animation: hopArc .34s ease }
+  .piece.zap{ animation: zapIn .34s ease }
+  .piece.pop{ animation: spawnPop .26s ease }
+  @keyframes spawnPop{ 0%{ transform:scale(.2) rotate(-40deg); opacity:0 } 70%{ transform:scale(1.12) } 100%{ transform:none; opacity:1 } }
+  @keyframes capOut{ 0%{ transform:none; opacity:1 } 100%{ transform:scale(.25) rotate(25deg); opacity:0 } }
+  @keyframes hopArc{ 0%{ transform:none } 45%{ transform:translateY(-38%) scale(1.06) } 100%{ transform:none } }
+  @keyframes zapIn{ 0%{ opacity:0; transform:scale(.35) } 55%{ opacity:1; transform:scale(1.18) } 100%{ transform:none; opacity:1 } }
+  #board.shake{ animation: shakeBoard .34s ease }
+  @keyframes shakeBoard{ 0%,100%{transform:translate(0,0)} 20%{transform:translate(-6px,3px)} 40%{transform:translate(5px,-4px)} 60%{transform:translate(-4px,-2px)} 80%{transform:translate(3px,4px)} }
+
+  .fx-boom{ position:absolute; width:12.5%; height:12.5%; pointer-events:none; border-radius:50%;
+    animation: boomRing .5s ease-out forwards; }
+  @keyframes boomRing{ 0%{ transform:scale(1); box-shadow:0 0 0 0 rgba(255,150,60,.95); opacity:.95 } 100%{ transform:scale(2.4); box-shadow:0 0 0 6px rgba(255,60,0,0); opacity:0 } }
+  .fx-spark{ position:absolute; width:12.5%; height:12.5%; display:flex; align-items:center; justify-content:center;
+    font-size:min(8vw,42px); pointer-events:none; color:#ffcf6a; text-shadow:0 0 10px #ff7b00; animation: sparkPop .5s ease forwards; }
+  @keyframes sparkPop{ 0%{ transform:scale(.2); opacity:0 } 40%{ transform:scale(1.2); opacity:1 } 100%{ transform:scale(1.7); opacity:0 } }
+  .fx-pin{ position:absolute; width:12.5%; height:12.5%; border-radius:50%; pointer-events:none;
+    box-shadow:inset 0 0 0 4px #58a6ff; animation: pinPulse .55s ease }
+  @keyframes pinPulse{ 0%{ opacity:0; transform:scale(1.4) } 50%{ opacity:1 } 100%{ opacity:0; transform:scale(.9) } }
 
   .side{display:flex; flex-direction:column; gap:10px; width:min(92vw,320px)}
   .panel{background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px}
@@ -94,7 +126,11 @@
 <body>
   <h1>♛ Супер <span>Шахматы</span> v2 — способности</h1>
   <div class="wrap">
-    <div id="board"></div>
+    <div id="board">
+      <div id="squares" class="layer"></div>
+      <div id="pieces" class="layer"></div>
+      <div id="fx" class="layer"></div>
+    </div>
     <div class="side">
       <div class="panel">
         <div class="turn"><span class="dot" id="turnDot"></span><span id="turnText">Ход белых</span></div>
@@ -150,6 +186,9 @@ let mqttClient=null, online=false, myColor=null, roomCode='';
 const myClientId='p'+Math.random().toString(16).slice(2,10);
 
 const boardEl=document.getElementById('board');
+const squaresEl=document.getElementById('squares');
+const piecesEl=document.getElementById('pieces');
+const fxEl=document.getElementById('fx');
 const turnText=document.getElementById('turnText');
 const turnDot=document.getElementById('turnDot');
 const statusEl=document.getElementById('status');
@@ -161,6 +200,8 @@ const modal=document.getElementById('modal');
 const netStatus=document.getElementById('netStatus');
 const roomInput=document.getElementById('roomInput');
 const legendEl=document.getElementById('legend');
+const pieceEls=new Map();
+let animHints={}, fxQueue=[];
 
 legendEl.innerHTML =
   '<b>Способности:</b><br>'+
@@ -189,6 +230,7 @@ function newGame(){
   turn='w'; selected=null; legalTargets=[]; abilityMode=null; abilityTargets=[];
   epSquare=null; castling={wK:true,wQ:true,bK:true,bQ:true}; gameOver=false; endMsg='';
   lastMove=null; cds=resetCds(); skipTurns={w:0,b:0}; shashkaCount={w:0,b:0};
+  pieceEls.clear(); piecesEl.innerHTML=''; fxEl.innerHTML=''; fxQueue=[]; animHints={};
   overlay.classList.remove('show');
   beginTurn();
   if(online) broadcastState();
@@ -295,7 +337,13 @@ function cleanupPins(){
 
 function afterMove(m){
   const p=board[m.from];
+  const wasFly = p && p.type==='f';
+  animHints={};
   const captured = applyMoveToBoard(board, m, ()=>nextId++);
+  if(p){
+    if(m.jump!=null) animHints.hop=p.id;
+    else if(wasFly) animHints.teleport=p.id;
+  }
   // castling rights
   const moved=board[m.to];
   if(moved && moved.type==='k'){ if(moved.color==='w'){castling.wK=castling.wQ=false;} else {castling.bK=castling.bQ=false;} }
@@ -345,6 +393,8 @@ function explode(square, splash){
     if(onBoard(f-1,r)) targets.push(lf);
     if(onBoard(f+1,r)) targets.push(rt);
   }
+  for(const t of targets){ fxQueue.push({type:'boom', square:t}); }
+  fxQueue.push({type:'shake'});
   for(const t of targets){ const p=board[t]; if(p && p.type!=='q' && p.type!=='k'){ board[t]=null; } }
   cleanupPins();
 }
@@ -380,8 +430,48 @@ function showEnd(msg){
 
 /* ---------------- render ---------------- */
 
-function render(){
-  boardEl.innerHTML='';
+function posFor(square){
+  const f=fileOf(square), r=rankOf(square);
+  const df=flipped?7-f:f, dr=flipped?r:7-r;
+  return {left:(df*12.5)+'%', top:(dr*12.5)+'%'};
+}
+function setPos(el, square, instant){
+  const {left,top}=posFor(square);
+  if(instant){
+    el.style.transition='none';
+    el.style.left=left; el.style.top=top;
+    void el.offsetWidth;
+    el.style.transition='';
+  } else {
+    el.style.left=left; el.style.top=top;
+  }
+}
+function fillPiece(el, p){
+  el.dataset.sig = p.type+p.color+(p.bomb?'B'+p.bomb.t:'')+(p.life!=null?'L'+p.life:'');
+  el.innerHTML='';
+  const span=document.createElement('span');
+  span.className='pc '+p.color;
+  span.textContent=GLYPH[p.color][p.type]||GLYPH[p.color].p;
+  let badgeTxt=BADGE[p.type]||'';
+  if(p.type==='f' && p.life!=null) badgeTxt='М'+p.life;
+  if(badgeTxt){ const b=document.createElement('span'); b.className='badge'; b.textContent=badgeTxt; span.appendChild(b); }
+  if(p.bomb){ const b=document.createElement('span'); b.className='badge bomb'; b.style.top='22px'; b.textContent='Б'+p.bomb.t; span.appendChild(b); }
+  el.appendChild(span);
+}
+function spawnFx(item){
+  const el=document.createElement('div');
+  const {left,top}=posFor(item.square);
+  el.style.left=left; el.style.top=top;
+  if(item.type==='boom'){ el.className='fx-boom'; }
+  else if(item.type==='spark'){ el.className='fx-spark'; el.textContent=item.icon||'✦'; }
+  else if(item.type==='pin'){ el.className='fx-pin'; }
+  else return;
+  fxEl.appendChild(el);
+  setTimeout(()=>el.remove(), 620);
+}
+
+function buildSquares(){
+  squaresEl.innerHTML='';
   const checkSq=!gameOver?kingSquare(board,turn):-1;
   const inCheck=checkSq>=0 && kingAttacked(board,turn);
   for(let dr=0; dr<8; dr++){
@@ -391,23 +481,67 @@ function render(){
       sq.className='sq '+((f+r)%2===0?'dark':'light');
       if(lastMove&&(i===lastMove.from||i===lastMove.to)) sq.style.background=(f+r)%2===0?'#7a6a2b':'#c9b96b';
       const p=board[i];
-      if(p){
-        const span=document.createElement('span');
-        span.className='pc '+p.color;
-        span.textContent=GLYPH[p.color][p.type]||GLYPH[p.color].p;
-        if(BADGE[p.type]){ const b=document.createElement('span'); b.className='badge'; b.textContent=BADGE[p.type]; span.appendChild(b); }
-        if(p.bomb){ const b=document.createElement('span'); b.className='badge bomb'; b.style.top='22px'; b.textContent='Б'; span.appendChild(b); }
-        sq.appendChild(span);
-      }
       if(selected===i) sq.classList.add('sel');
       if(p&&p.pinnedBy&&pieceById(p.pinnedBy)) sq.classList.add('frozen');
       if(legalTargets.includes(i)){ sq.classList.add('legal'); if(board[i]) sq.classList.add('cap'); }
       if(abilityTargets.includes(i)) sq.classList.add('ability-target');
       if(inCheck&&i===checkSq) sq.classList.add('in-check');
       sq.addEventListener('click',()=>onSquareClick(i));
-      boardEl.appendChild(sq);
+      squaresEl.appendChild(sq);
     }
   }
+}
+
+function render(){
+  buildSquares();
+  const want=new Map();
+  for(let i=0;i<64;i++){ const p=board[i]; if(p) want.set(p.id, i); }
+
+  for(const [id,el] of pieceEls){
+    if(!want.has(id)){
+      pieceEls.delete(id);
+      el.classList.add('captured');
+      const gone=el; setTimeout(()=>gone.remove(), 320);
+    }
+  }
+
+  for(const [id,sq] of want){
+    const p=board[sq];
+    let el=pieceEls.get(id);
+    if(!el){
+      el=document.createElement('div');
+      el.className='piece';
+      fillPiece(el,p);
+      setPos(el,sq,true);
+      el.dataset.sq=sq;
+      piecesEl.appendChild(el);
+      pieceEls.set(id,el);
+      el.classList.add('spawn');
+      if(animHints.hop===id) el.classList.add('hop');
+    } else {
+      const sig=p.type+p.color+(p.bomb?'B'+p.bomb.t:'')+(p.life!=null?'L'+p.life:'');
+      if(el.dataset.sig!==sig){ fillPiece(el,p); el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
+      const tp=posFor(sq);
+      if(animHints.teleport===id){
+        setPos(el,sq,true);
+        el.classList.remove('zap'); void el.offsetWidth; el.classList.add('zap');
+      } else if(el.style.left!==tp.left || el.style.top!==tp.top){
+        setPos(el,sq,false);
+        if(animHints.hop===id){ el.classList.remove('hop'); void el.offsetWidth; el.classList.add('hop'); }
+      }
+      el.dataset.sq=sq;
+    }
+  }
+
+  let shake=false;
+  for(const it of fxQueue){
+    if(it.type==='shake'){ shake=true; continue; }
+    spawnFx(it);
+  }
+  if(shake){ boardEl.classList.remove('shake'); void boardEl.offsetWidth; boardEl.classList.add('shake'); }
+  fxQueue=[];
+  animHints={};
+
   updateAbilityUI();
 }
 
@@ -470,10 +604,10 @@ function activateAbility(){
   if(!av.ok) return;
   const a=av.a;
 
-  if(p.type==='p'){ p.type='s'; shashkaCount[p.color]++; cds[p.color].pawn=CD_MAX; afterAbility(p.color,false); return; }
-  if(p.type==='n'){ p.type='m'; cds[p.color].knight=CD_MAX; afterAbility(p.color,false); return; }
-  if(p.type==='b'){ p.type='f'; p.life=2; cds[p.color].bishop=CD_MAX; afterAbility(p.color,false); return; }
-  if(p.type==='r'){ p.bomb={t:3, splash:true, owner:p.color}; cds[p.color].rook=CD_MAX; afterAbility(p.color,false); return; }
+  if(p.type==='p'){ p.type='s'; shashkaCount[p.color]++; cds[p.color].pawn=CD_MAX; animHints={}; fxQueue.push({type:'spark',square:selected,icon:'Ш'}); afterAbility(p.color,false); return; }
+  if(p.type==='n'){ p.type='m'; cds[p.color].knight=CD_MAX; animHints={}; fxQueue.push({type:'spark',square:selected,icon:'К'}); afterAbility(p.color,false); return; }
+  if(p.type==='b'){ p.type='f'; p.life=2; cds[p.color].bishop=CD_MAX; animHints={}; fxQueue.push({type:'spark',square:selected,icon:'✦'}); afterAbility(p.color,false); return; }
+  if(p.type==='r'){ p.bomb={t:3, splash:true, owner:p.color}; cds[p.color].rook=CD_MAX; animHints={}; fxQueue.push({type:'spark',square:selected,icon:'Б'}); afterAbility(p.color,false); return; }
   if(p.type==='k'){
     abilityMode={type:'k', from:selected};
     abilityTargets=[];
@@ -497,6 +631,9 @@ function resolveAbility(target){
     skipTurns[p.color]=(skipTurns[p.color]||0)+2;
     cds[p.color].king=CD_MAX;
     lastMove={from, to:target};
+    animHints={};
+    fxQueue.push({type:'spark', square:from, icon:'⇄'});
+    fxQueue.push({type:'spark', square:target, icon:'⇄'});
     abilityMode=null; abilityTargets=[]; selected=null; legalTargets=[];
     afterAbility(p.color,false);
     return;
@@ -507,6 +644,8 @@ function resolveAbility(target){
     q.pinnedBy=p.id; p.pinTarget=q.id;
     cds[p.color].knight=CD_MAX;
     lastMove={from, to:from};
+    animHints={};
+    fxQueue.push({type:'pin', square:target});
     abilityMode=null; abilityTargets=[]; selected=null; legalTargets=[];
     afterAbility(p.color,false);
     return;
